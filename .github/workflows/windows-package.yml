@@ -17,7 +17,7 @@ on:
         type: string
         default: "main"
       release-tag:
-        description: "Tag for a draft GitHub Release with the .msi and .zip, e.g. v0.23.1-thai.1 (empty: no release)"
+        description: "Tag for a draft GitHub Release with the .msi and .zip, e.g. pdfcraft-0.23.2-thai.2 (empty: no release)"
         type: string
         default: ""
 
@@ -45,7 +45,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release-tag }}
         run: |
-          if ($env:TAG -notmatch '^v[0-9][0-9A-Za-z.\-]*$') { throw "release-tag '$env:TAG' must look like v0.23.1-thai.1" }
+          if ($env:TAG -notmatch '^(v|pdfcraft-)[0-9][0-9A-Za-z.\-]*$') { throw "release-tag '$env:TAG' must look like pdfcraft-0.23.2-thai.2 or v0.23.2-thai.2" }
           gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -eq 0) { throw "a release named $env:TAG already exists" }
           gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$env:TAG" *> $null
@@ -126,6 +126,6 @@ jobs:
             ''
             'The files are not code-signed, so Windows SmartScreen may warn before running them (More info, then Run anyway).'
           ) -join "`n"
-          gh release create $env:TAG @files --repo $env:GITHUB_REPOSITORY --draft --target $sha --title "PdfCraft $env:TAG (Windows)" --notes $notes
+          gh release create $env:TAG @files --repo $env:GITHUB_REPOSITORY --draft --target $sha --title "PdfCraft v$($env:TAG -replace '^(pdfcraft-|v)', '') - Windows" --notes $notes
           if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
           "Draft release $env:TAG created; publish it from the Releases page." >> $env:GITHUB_STEP_SUMMARY
