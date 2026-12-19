@@ -1,0 +1,89 @@
+name: Windows package
+
+# Builds the Windows x64 .msi and portable .zip with packaging/windows/package.ps1 and uploads
+# them as a workflow artifact. Run by hand only (Actions > Windows package > Run workflow).
+# Nothing is signed (no signing secrets) and no GitHub Release is created.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to build (empty: the branch the run was started from)"
+        type: string
+        default: ""
+      craft-fonts-ref:
+        description: "storytold/craft-fonts branch, tag or commit to embed"
+        type: string
+        default: "main"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-package-${{ inputs.ref || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Package Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 240
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          path: pdfcraft
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-fonts
+          ref: ${{ inputs.craft-fonts-ref }}
+          path: craft-fonts
+          persist-credentials: false
+
+      - name: Install Rust and WiX
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed.' }
+          rustup default stable
+          $tools = Join-Path $env:RUNNER_TEMP 'wix'
+          dotnet tool install --tool-path $tools wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed.' }
+          $tools >> $env:GITHUB_PATH
+          $policy = Get-Content -Raw -LiteralPath pdfcraft/packaging/windows/install-policy.json | ConvertFrom-Json
+          foreach ($extension in @($policy.extensions)) {
+            & (Join-Path $tools 'wix.exe') extension add -g "WixToolset.$extension.wixext/5.0.2"
+            if ($LASTEXITCODE -ne 0) { throw "WiX extension $extension installation failed." }
+          }
+
+      - name: Build and package
+        shell: pwsh
+        working-directory: pdfcraft
+        run: |
+          $env:CRAFT_FONTS_DIR = (Resolve-Path ../craft-fonts).Path
+          Write-Output "CRAFT_FONTS_DIR=$env:CRAFT_FONTS_DIR"
+          ./packaging/windows/package.ps1 -Arch x64
+
+      - name: List packages
+        shell: pwsh
+        working-directory: pdfcraft
+        run: |
+          $files = Get-ChildItem dist/release -File | Where-Object { $_.Extension -in '.msi', '.zip' }
+          if (-not ($files | Where-Object Extension -eq '.msi')) { throw 'no .msi in dist/release' }
+          if (-not ($files | Where-Object Extension -eq '.zip')) { throw 'no .zip in dist/release' }
+          $files | ForEach-Object { '{0}  {1:N1} MB' -f $_.Name, ($_.Length / 1MB) } | Tee-Object -Variable lines
+          ("### Windows packages`n" + (($lines | ForEach-Object { "- $_" }) -join "`n")) >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pdfcraft-windows-x64
+          path: |
+            pdfcraft/dist/release/*.msi
+            pdfcraft/dist/release/*.zip
+          if-no-files-found: error
+          retention-days: 14
