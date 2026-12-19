@@ -2,7 +2,7 @@ name: Windows package
 
 # Builds the Windows x64 .msi and portable .zip with packaging/windows/package.ps1 and uploads
 # them as a workflow artifact. Run by hand only (Actions > Windows package > Run workflow).
-# Nothing is signed (no signing secrets) and no GitHub Release is created.
+# Nothing is signed (no signing secrets) and no GitHub Release is created; the artifact is kept 14 days.
 
 on:
   workflow_dispatch:
