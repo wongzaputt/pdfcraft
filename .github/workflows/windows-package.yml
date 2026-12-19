@@ -2,7 +2,8 @@ name: Windows package
 
 # Builds the Windows x64 .msi and portable .zip with packaging/windows/package.ps1 and uploads
 # them as a workflow artifact. Run by hand only (Actions > Windows package > Run workflow).
-# Nothing is signed (no signing secrets) and no GitHub Release is created; the artifact is kept 14 days.
+# Nothing is signed (no signing secrets); the artifact is kept 14 days. With a release tag, it also
+# creates a draft GitHub Release with both files; publishing the draft is left to a person.
 
 on:
   workflow_dispatch:
@@ -15,9 +16,14 @@ on:
         description: "storytold/craft-fonts branch, tag or commit to embed"
         type: string
         default: "main"
+      release-tag:
+        description: "Tag for a draft GitHub Release with the .msi and .zip, e.g. v0.23.1-thai.1 (empty: no release)"
+        type: string
+        default: ""
 
 permissions:
-  contents: read
+  # write: only the draft release step uses it.
+  contents: write
 
 concurrency:
   group: windows-package-${{ inputs.ref || github.ref }}
@@ -32,6 +38,20 @@ jobs:
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
       CARGO_TERM_COLOR: always
     steps:
+      - name: Check release tag
+        if: inputs.release-tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release-tag }}
+        run: |
+          if ($env:TAG -notmatch '^v[0-9][0-9A-Za-z.\-]*$') { throw "release-tag '$env:TAG' must look like v0.23.1-thai.1" }
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) { throw "a release named $env:TAG already exists" }
+          gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$env:TAG" *> $null
+          if ($LASTEXITCODE -eq 0) { throw "tag $env:TAG already exists" }
+          $global:LASTEXITCODE = 0
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
@@ -87,3 +107,25 @@ jobs:
             pdfcraft/dist/release/*.zip
           if-no-files-found: error
           retention-days: 14
+
+      - name: Create draft release
+        if: inputs.release-tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release-tag }}
+        run: |
+          $sha = git -C pdfcraft rev-parse HEAD
+          $fonts = git -C craft-fonts rev-parse HEAD
+          $files = Get-ChildItem pdfcraft/dist/release -File | Where-Object { $_.Extension -in '.msi', '.zip' } | ForEach-Object FullName
+          $notes = @(
+            "Windows x64 build of $env:GITHUB_REPOSITORY at $sha, with storytold/craft-fonts at $fonts."
+            ''
+            '- `.msi`: per-machine installer'
+            '- `-portable.zip`: runs without installing'
+            ''
+            'The files are not code-signed, so Windows SmartScreen may warn before running them (More info, then Run anyway).'
+          ) -join "`n"
+          gh release create $env:TAG @files --repo $env:GITHUB_REPOSITORY --draft --target $sha --title "PdfCraft $env:TAG (Windows)" --notes $notes
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
+          "Draft release $env:TAG created; publish it from the Releases page." >> $env:GITHUB_STEP_SUMMARY
