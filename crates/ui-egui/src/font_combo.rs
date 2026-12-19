@@ -67,13 +67,13 @@ pub(crate) fn font_combo_box(
                 let reload = ui.button(tl!("Reload")).clicked();
                 let list_id = ui.scope_id().with("font-combo-installed-fonts");
                 let list: Vec<pdfcraft_engine::text_fonts::FontFile> = if reload {
-                    let discovered = pdfcraft_engine::text_fonts::discover(&pdfcraft_engine::text_fonts::installed_directories());
+                    let discovered = pdfcraft_engine::text_fonts::discover_installed();
                     ui.data_mut(|d| d.insert_temp(list_id, discovered.clone()));
                     discovered
                 } else if let Some(cached) = ui.data(|d| d.get_temp::<Vec<pdfcraft_engine::text_fonts::FontFile>>(list_id)) {
                     cached
                 } else {
-                    let discovered = pdfcraft_engine::text_fonts::discover(&pdfcraft_engine::text_fonts::installed_directories());
+                    let discovered = pdfcraft_engine::text_fonts::discover_installed();
                     ui.data_mut(|d| d.insert_temp(list_id, discovered.clone()));
                     discovered
                 };
