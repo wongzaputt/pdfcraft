@@ -160,7 +160,7 @@ pub fn thai_width(text: &str, size: f64, latin: impl Fn(&str, f64) -> f64) -> f6
     let mut runs: Vec<(bool, &str)> = Vec::new();
     let mut start = 0;
     for (at, c) in text.char_indices() {
-        if at > start && is_thai(c) != runs_thai(text, start) {
+        if at > start && is_thai_run_char(c) != runs_thai(text, start) {
             runs.push((runs_thai(text, start), &text[start..at]));
             start = at;
         }
@@ -178,9 +178,14 @@ pub fn thai_width(text: &str, size: f64, latin: impl Fn(&str, f64) -> f64) -> f6
     width
 }
 
-/// Whether the character at byte `at` of `text` is Thai.
+/// Whether `c` belongs to a Thai-shaped run (Thai characters, plus ASCII digits when the line has Thai).
+fn is_thai_run_char(c: char) -> bool {
+    is_thai(c) || (c.is_ascii_digit() && crate::shaping::thai_has(c))
+}
+
+/// Whether the character at byte `at` of `text` belongs to a Thai-shaped run.
 fn runs_thai(text: &str, at: usize) -> bool {
-    text[at..].chars().next().is_some_and(is_thai)
+    text[at..].chars().next().is_some_and(is_thai_run_char)
 }
 
 /// Thai runs up to this many bytes have their advances remembered; a longer one is shaped each time it is measured.
